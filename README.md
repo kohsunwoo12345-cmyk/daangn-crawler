@@ -76,6 +76,8 @@ daangn-crawler/
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
+| GET | `/api/health` | 헬스체크 (인증 없음, 비밀값 미노출) |
+| GET/POST/DELETE | `/api/auth` | 토큰 세션 조회 · 쿠키 발급 · 로그아웃 |
 | GET | `/api/regions` | 시도→구군→동 트리 반환 |
 | GET | `/api/categories` | 카테고리 목록 |
 | POST | `/api/crawl` | 크롤링 작업 시작 |
@@ -84,6 +86,35 @@ daangn-crawler/
 | GET | `/api/download/{jid}/xlsx` | 엑셀 다운로드 |
 | GET | `/api/download/{jid}/csv` | CSV 다운로드 |
 | GET | `/api/download/{jid}/phones` | 010번호 TXT 다운로드 |
+
+---
+
+## 🔒 P1 보안·확장성 설정 (2026-12-22)
+
+### 1. API 인증 토큰 (필수)
+- 환경변수 **`DAANGN_API_TOKEN`** 이 없으면 `/api/health`·`/api/auth` 를 제외한 모든 `/api/*` 가 **503** 으로 잠깁니다(fail-closed).
+- 웹 UI(`/`)는 첫 화면에서 토큰을 입력받아 `POST /api/auth` 로 **HttpOnly · SameSite=Lax 쿠키(12시간)** 를 받습니다. 이후 SSE·다운로드 링크도 같은 쿠키로 인증됩니다.
+- 스크립트/외부 클라이언트는 `X-API-Token: <토큰>` 또는 `Authorization: Bearer <토큰>` 헤더를 사용하세요.
+- 토큰은 32자 이상 랜덤 값으로 만들고 저장소에 커밋하지 마세요(`python3 -c "import secrets;print(secrets.token_urlsafe(32))"`).
+
+### 2. CORS 제한
+- `ALLOWED_ORIGINS`(쉼표 구분)에 나열한 출처만 `/api/*` 응답에 CORS 헤더를 붙입니다. 기본값: `https://daangn-crawler.pages.dev`, 로컬 `http://localhost:7979`·`http://127.0.0.1:7979`.
+- 자격증명(쿠키) 포함 교차 출처 요청은 허용하지 않습니다(같은 출처 UI 전용).
+
+### 3. 작업 저장소 SQLite (gunicorn 2 workers 호환)
+- 인메모리 `jobs` dict 를 **SQLite(WAL)** 로 교체했습니다: `DAANGN_DATA_DIR`(기본 `./data`) 아래 `jobs.sqlite3`.
+- `POST /api/crawl` 을 처리한 워커와 `GET /api/stream`·`/api/download` 을 처리한 워커가 달라도 같은 작업을 봅니다. 워커 재시작·재배포 전까지 진행 작업도 유지됩니다.
+- 무료 플랜은 파일 시스템이 휘발성(배포·재시작 시 초기화)이므로, 기억해야 할 이력이 필요하면 Render Persistent Disk 를 붙여 `DAANGN_DATA_DIR=/var/data` 로 지정하세요.
+- **자동 삭제**: `JOB_RETENTION_HOURS`(기본 24시간)가 지난 작업·로그·결과(전화번호 포함)는 새 작업 시작 시 자동 삭제됩니다.
+- 동시 실행 상한 `MAX_ACTIVE_JOBS`(기본 3) — 초과 시 `429` 와 안내 메시지. `max_n` 은 최대 300, `workers` 은 최대 8 로 제한됩니다.
+
+### 확인
+```bash
+curl -s http://localhost:7979/api/health
+# {"ok":true,"auth_configured":true,"storage":"sqlite"}
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:7979/api/regions   # 401
+curl -s -H "X-API-Token: $DAANGN_API_TOKEN" http://localhost:7979/api/regions  # 200
+```
 
 ---
 
