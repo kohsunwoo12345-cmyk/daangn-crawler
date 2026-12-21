@@ -7,3 +7,10 @@ test_results*.json
 test_results*.txt
 .env
 *.env
+data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# 표준 스크립트용 백업 산출물
+backups/

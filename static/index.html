@@ -300,8 +300,33 @@ let cnt010     = 0;
 let allRows    = [];         // 전체 행 DOM 캐시
 let showing010 = false;
 
+// ── API 토큰 인증 (P1 보안) ──────────────────────────
+async function ensureAuth(){
+  try {
+    const st = await (await fetch("/api/auth")).json();
+    if (st.authenticated) return true;
+    if (st.auth_configured === false) {
+      alert("서버에 DAANGN_API_TOKEN 이 설정되지 않아 API가 잠겨 있습니다. 운영자에게 문의하세요.");
+      return false;
+    }
+    for (let i = 0; i < 3; i++) {
+      const token = prompt("관리자 API 토큰을 입력하세요");
+      if (token === null) break;
+      const lr = await fetch("/api/auth", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({token: token.trim()})
+      });
+      if (lr.ok) return true;
+      alert("토큰이 올바르지 않습니다.");
+    }
+  } catch (e) {}
+  document.body.innerHTML = '<div style="padding:40px;text-align:center;font-family:sans-serif">API 토큰 인증이 필요합니다. 새로고침 후 다시 시도하세요.</div>';
+  return false;
+}
+
 // ── 초기화 ───────────────────────────────────────────
 async function init(){
+  if (!(await ensureAuth())) return;
   // 지역 트리 로드
   const r = await fetch("/api/regions");
   regionTree = await r.json();
@@ -398,7 +423,20 @@ async function startCrawl(){
   const res = await fetch("/api/crawl", {
     method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
   });
-  const {job_id} = await res.json();
+  if (res.status === 401) {
+    alert("인증이 만료되었습니다. 다시 로그인해 주세요.");
+    location.reload();
+    return;
+  }
+  const data = await res.json();
+  if (!res.ok || !data.job_id) {
+    stopTimer();
+    document.getElementById("start-btn").disabled = false;
+    document.getElementById("start-btn").textContent = "🥕 크롤링 시작";
+    setStatus("err", "❌ " + (data.message || data.error || "작업 생성 실패"));
+    return;
+  }
+  const {job_id} = data;
   jobId = job_id;
 
   evtSrc = new EventSource(`/api/stream/${job_id}`);

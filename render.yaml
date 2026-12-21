@@ -9,3 +9,16 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.0
+      # P1 보안: /api/* 필수 API 토큰 (Render 대시보드에서 값 입력 — 저장소에 커밋 금지)
+      - key: DAANGN_API_TOKEN
+        sync: false
+      # P1 보안: 브라우저 CORS 허용 출처 (쉼표 구분). 비우면 pages.dev·localhost 만 허용
+      - key: ALLOWED_ORIGINS
+        value: https://daangn-crawler.pages.dev
+      # P1: 작업 저장소(SQLite) 경로·보존기간·동시 작업 상한
+      - key: DAANGN_DATA_DIR
+        value: /tmp/daangn-crawler
+      - key: JOB_RETENTION_HOURS
+        value: "24"
+      - key: MAX_ACTIVE_JOBS
+        value: "3"
